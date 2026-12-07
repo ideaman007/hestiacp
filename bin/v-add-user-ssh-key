@@ -71,8 +71,15 @@ is_ssh_key_options_valid() {
 				fi
 				IFS=',' read -r -a patterns <<< "$value"
 				for pattern in "${patterns[@]}"; do
-					if ! [[ "$pattern" =~ ^!?[A-Za-z0-9.:*?_-]+(/[0-9]{1,3})?$ ]]; then
+					if ! [[ "$pattern" =~ ^!?[A-Za-z0-9.:*?_-]+(/([0-9]{1,3}))?$ ]]; then
 						check_result "$E_INVALID" "Invalid address or host name in SSH key option from: $pattern"
+					fi
+					# sshd refuses the whole key on a bad CIDR range: prefix up to
+					# 32 for IPv4 and 128 for IPv6, no wildcards in a range
+					if [ -n "${BASH_REMATCH[2]}" ]; then
+						if [[ "$pattern" == *[*?]* ]] || [ "${BASH_REMATCH[2]}" -gt 128 ] || { [[ "$pattern" != *:* ]] && [ "${BASH_REMATCH[2]}" -gt 32 ]; }; then
+							check_result "$E_INVALID" "Invalid network range in SSH key option from: $pattern"
+						fi
 					fi
 				done
 				;;

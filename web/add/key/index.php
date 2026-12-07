@@ -123,7 +123,17 @@ if (!empty($_POST["ok"]) && $read_only !== true) {
 		// Accept commas and/or spaces between the entries
 		$from_list = preg_split("/[\s,]+/", $v_from, -1, PREG_SPLIT_NO_EMPTY);
 		foreach ($from_list as $from_entry) {
-			if (!preg_match('/^!?[A-Za-z0-9.:*?_-]+(\/[0-9]{1,3})?$/', $from_entry)) {
+			// A network range needs a prefix up to 32 (IPv4) or 128 (IPv6), no wildcards
+			if (
+				!preg_match(
+					'/^!?[A-Za-z0-9.:*?_-]+(?:\/([0-9]{1,3}))?$/',
+					$from_entry,
+					$from_match,
+				) ||
+				(isset($from_match[1]) &&
+					(strpbrk($from_entry, "*?") !== false ||
+						(int) $from_match[1] > (str_contains($from_entry, ":") ? 128 : 32)))
+			) {
 				$_SESSION["error_msg"] ??= sprintf(
 					_("Invalid IP address, network or host name in Allow from: %s"),
 					$from_entry,
