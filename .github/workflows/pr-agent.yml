@@ -1,0 +1,46 @@
+# AI PR review with PR-Agent on the home self-hosted runner (CT 112 pr-agent-runner).
+# LLM keys and model config live on the runner in /etc/pr-agent/, not in GitHub secrets.
+# Image: local tag pr-agent-local:pinned on the runner, pinned by digest. A weekly job
+# (pr-agent-update.timer) promotes a new release once it has been out 3+ days.
+# Comment /review, /describe, /improve or /ask "<question>" on a PR to run a tool by hand.
+name: PR-Agent (local LLM)
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  pr_agent:
+    if: >-
+      github.event.sender.type != 'Bot' && (
+        github.event_name == 'pull_request' ||
+        (github.event.issue.pull_request &&
+         startsWith(github.event.comment.body, '/') &&
+         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+      )
+    runs-on: [self-hosted, pr-agent]
+    timeout-minutes: 45
+    steps:
+      - name: Run PR-Agent
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker run --rm \
+            --env-file /etc/pr-agent/llm.env \
+            -e GITHUB_TOKEN -e GITHUB_EVENT_NAME -e GITHUB_REPOSITORY \
+            -e GITHUB_SERVER_URL -e GITHUB_API_URL -e GITHUB_ACTIONS \
+            -e GITHUB_EVENT_PATH=/github/event.json \
+            -v "$GITHUB_EVENT_PATH:/github/event.json:ro" \
+            -v /etc/pr-agent/.secrets.toml:/app/pr_agent/settings/.secrets.toml:ro \
+            pr-agent-local:pinned
