@@ -113,8 +113,74 @@ if (!empty($_POST["ok"]) && $read_only !== true) {
 		}
 	}
 
+	// Optional restrictions, saved as authorized_keys options in front of the key.
+	// v-add-user-ssh-key validates them again, these checks give clearer messages.
+	$v_from = trim($_POST["v_from"] ?? "");
+	$v_restrict = !empty($_POST["v_restrict"]) ? "yes" : "";
+	$v_expiry = trim($_POST["v_expiry"] ?? "");
+	$v_key_options = [];
+	if ($v_from !== "") {
+		// Accept commas and/or spaces between the entries
+		$from_list = preg_split("/[\s,]+/", $v_from, -1, PREG_SPLIT_NO_EMPTY);
+		foreach ($from_list as $from_entry) {
+			// A network range needs a prefix up to 32 (IPv4) or 128 (IPv6), no wildcards
+			if (
+				!preg_match(
+					'/^!?[A-Za-z0-9.:*?_-]+(?:\/([0-9]{1,3}))?$/',
+					$from_entry,
+					$from_match,
+				) ||
+				(isset($from_match[1]) &&
+					(strpbrk($from_entry, "*?") !== false ||
+						(int) $from_match[1] > (str_contains($from_entry, ":") ? 128 : 32)))
+			) {
+				$_SESSION["error_msg"] ??= sprintf(
+					_("Invalid IP address, network or host name in Allow from: %s"),
+					$from_entry,
+				);
+			}
+		}
+		$v_from = implode(", ", $from_list);
+		$v_key_options[] = 'from="' . implode(",", $from_list) . '"';
+	}
+	if ($v_restrict === "yes") {
+		$v_key_options[] = "restrict";
+	}
+	if ($v_expiry !== "") {
+		// <input type="date"> sends YYYY-MM-DD
+		if (
+			preg_match("/^(\d{4})-(\d{2})-(\d{2})$/", $v_expiry, $expiry_match) &&
+			checkdate((int) $expiry_match[2], (int) $expiry_match[3], (int) $expiry_match[1])
+		) {
+			$v_key_options[] =
+				'expiry-time="' . $expiry_match[1] . $expiry_match[2] . $expiry_match[3] . '"';
+		} else {
+			$_SESSION["error_msg"] ??= _("Please enter the expiry date as YYYY-MM-DD.");
+		}
+	}
+	// Restrictions from the form can't be combined with options pasted in front of the key
+	if (
+		!empty($v_key_options) &&
+		empty($_SESSION["error_msg"]) &&
+		!preg_match(
+			"/^(ssh-(rsa|dss|ed25519)|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)\s/",
+			trim($_POST["v_key"]),
+		)
+	) {
+		$_SESSION["error_msg"] = _(
+			"The SSH key already has options in front of it. Remove them or leave the restrictions empty.",
+		);
+	}
+
 	if (empty($_SESSION["error_msg"])) {
-		exec(HESTIA_CMD . "v-add-user-ssh-key " . $user . " " . $v_key, $output, $return_var);
+		$v_key_options_arg = empty($v_key_options)
+			? ""
+			: " " . quoteshellarg(implode(",", $v_key_options));
+		exec(
+			HESTIA_CMD . "v-add-user-ssh-key " . $user . " " . $v_key . $v_key_options_arg,
+			$output,
+			$return_var,
+		);
 		check_return_code($return_var, $output);
 	}
 	unset($output);
@@ -126,6 +192,9 @@ if (!empty($_POST["ok"]) && $read_only !== true) {
 if (empty($v_key)) {
 	$v_key = "";
 }
+$v_from ??= "";
+$v_restrict ??= "";
+$v_expiry ??= "";
 render_page($user, $TAB, "add_key");
 
 // Flush session messages

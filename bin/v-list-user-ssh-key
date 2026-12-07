@@ -21,62 +21,93 @@ source "$HESTIA/func/main.sh"
 # load config file
 source_conf "$HESTIA/conf/hestia.conf"
 
+# One authorized_keys entry: fingerprint, comment and the options that come
+# before the key type on the line (empty when the line starts with the type)
+key_fps=()
+key_ids=()
+key_opts=()
+
+# Matches the first token of a line: options never contain unquoted whitespace,
+# but quoted values such as from="a b" may contain spaces
+key_opt_re='^((\"[^\"]*\"|[^[:space:]\"])+)'
+
 # Key comments are free text, escape them so quotes, backslashes or control
 # characters can't turn the JSON output invalid (the web UI then shows no keys)
 json_escape() {
 	printf '%s' "$1" | tr -d '\000-\037\177' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
+# Double embedded double quotes so a value is safe inside a quoted CSV field
+csv_escape() {
+	local field=$1
+	field=${field//\"/\"\"}
+	printf '%s' "$field"
+}
+
+# Extract the authorized_keys options from a raw line, empty when the line
+# starts directly with a key type
+extract_key_opts() {
+	local line=$1 token
+	if [[ $line =~ $key_opt_re ]]; then
+		token=${BASH_REMATCH[1]}
+		case $token in
+			ssh-rsa | ssh-dss | ssh-ed25519 | ecdsa-sha2-nistp256 | ecdsa-sha2-nistp384 | ecdsa-sha2-nistp521 | sk-ssh-ed25519@openssh.com | sk-ecdsa-sha2-nistp256@openssh.com)
+				token=''
+				;;
+		esac
+	else
+		token=''
+	fi
+	printf '%s' "$token"
+}
+
 # JSON list function
 json_list() {
-	IFS=$'\n'
-	i=1
-	objects=$(echo "$keys" | wc -l)
+	local i n KEY ID OPTIONS
+	n=${#key_fps[@]}
 	echo "{"
-	for str in $keys; do
-		KEY=$(json_escape "$(awk '{print $2}' <<< "$str")")
-		ID=$(json_escape "$(awk '{for (i=3; i<NF; i++) printf "%s%s", $i, (i<NF-1 ? OFS : ORS)}' <<< "$str")")
+	for i in "${!key_fps[@]}"; do
+		KEY=$(json_escape "${key_fps[$i]}")
+		ID=$(json_escape "${key_ids[$i]}")
+		OPTIONS=$(json_escape "${key_opts[$i]}")
 		echo -n '    "'"$ID"'": {
         "ID": "'"$ID"'",
-        "KEY": "'"$KEY"'"
+        "KEY": "'"$KEY"'",
+        "OPTIONS": "'"$OPTIONS"'"
         }'
-		if [ "$i" -lt "$objects" ]; then
+		if [ "$((i + 1))" -lt "$n" ]; then
 			echo ','
 		fi
-		((i++))
 	done
 	echo "}"
 }
 
 shell_list() {
-	IFS=$'\n'
-	echo "ID~KEY"
-	echo "----~----"
-	for str in $keys; do
-		KEY=$(awk '{print $2}' <<< "$str")
-		ID=$(awk '{for (i=3; i<NF; i++) printf "%s%s", $i, (i<NF-1 ? OFS : ORS)}' <<< "$str")
-		echo "$ID~$KEY"
+	local i
+	echo "ID~KEY~OPTIONS"
+	echo "----~----~-------"
+	for i in "${!key_fps[@]}"; do
+		echo "${key_ids[$i]}~${key_fps[$i]}~${key_opts[$i]}"
 	done
 }
 
 # PLAIN list function
 plain_list() {
-	IFS=$'\n'
-	for str in $keys; do
-		KEY=$(awk '{print $2}' <<< "$str")
-		ID=$(awk '{for (i=3; i<NF; i++) printf "%s%s", $i, (i<NF-1 ? OFS : ORS)}' <<< "$str")
-		echo -e "$ID\t$KEY"
+	local i
+	for i in "${!key_fps[@]}"; do
+		printf '%s\t%s\t%s\n' "${key_ids[$i]}" "${key_fps[$i]}" "${key_opts[$i]}"
 	done
 }
 
 # CSV list function
 csv_list() {
-	IFS=$'\n'
-	echo "ID,KEY"
-	for str in $keys; do
-		KEY=$(awk '{print $2}' <<< "$str")
-		ID=$(awk '{for (i=3; i<NF; i++) printf "%s%s", $i, (i<NF-1 ? OFS : ORS)}' <<< "$str")
-		echo "\"$ID\",\"$KEY\""
+	local i id key opts
+	echo "ID,KEY,OPTIONS"
+	for i in "${!key_fps[@]}"; do
+		id=$(csv_escape "${key_ids[$i]}")
+		key=$(csv_escape "${key_fps[$i]}")
+		opts=$(csv_escape "${key_opts[$i]}")
+		printf '"%s","%s","%s"\n' "$id" "$key" "$opts"
 	done
 }
 
@@ -105,14 +136,18 @@ fi
 
 # ~/.ssh is owned by the user, who can replace authorized_keys with a symlink
 # at any time, so read it with the user's privileges
-first_loop=1
 while IFS= read -r l || [ -n "$l" ]; do
 	# A CRLF line ending would otherwise end up in the key comment
 	l=${l%$'\r'}
+	opts=$(extract_key_opts "$l")
 	sshkey=$([[ -n $l && ${l###} = "$l" ]] && ssh-keygen -l -f <(printf '%s\n' "$l") 2> /dev/null)
 	if [ -n "$sshkey" ]; then
-		(($first_loop)) && keys="$sshkey" || keys="$keys"$'\n'"$sshkey"
-		unset first_loop
+		# ssh-keygen output: bits fingerprint comment... (type)
+		fpr=$(awk '{print $2}' <<< "$sshkey")
+		id=$(awk '{for (i=3; i<NF; i++) printf "%s%s", $i, (i<NF-1 ? OFS : ORS)}' <<< "$sshkey")
+		key_fps+=("$fpr")
+		key_ids+=("$id")
+		key_opts+=("$opts")
 	fi
 done < <(user_exec cat -- "$AUTHKEY_FILE")
 

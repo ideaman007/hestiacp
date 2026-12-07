@@ -1024,16 +1024,24 @@ This function creates and updates SSH keys for used with the File Manager.
 
 add ssh key
 
-**Options**: `USER` `KEY`
+**Options**: `USER` `KEY` `[OPTIONS]`
 
 **Examples**:
 
 ```bash
 v-add-user-ssh-key user 'valid ssh key'
+v-add-user-ssh-key user 'valid ssh key' 'from="203.0.113.10,198.51.100.0/24",restrict,expiry-time="20271231"'
 ```
 
 Function check if $user/.ssh/authorized_keys exists and create it.
 After that it append the new key(s)
+
+OPTIONS is an optional comma separated list of authorized_keys options to
+put in front of the key. Only these are accepted:
+from="PATTERN,..." (IP addresses, CIDR ranges or host name patterns, `*` and
+`?` wildcards, a leading `!` denies), expiry-time="YYYYMMDD[HHMM[SS]]" (server
+time zone), restrict, no-port-forwarding, no-agent-forwarding,
+no-X11-forwarding, no-pty and no-user-rc.
 
 ## v-add-user-wp-cli
 

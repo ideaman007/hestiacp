@@ -24,6 +24,7 @@
 			<div class="units-table-cell"><?= tohtml( _("SSH ID")) ?></div>
 			<div class="units-table-cell"></div>
 			<div class="units-table-cell"><?= tohtml( _("SSH Key")) ?></div>
+			<div class="units-table-cell"><?= tohtml( _("Restrictions")) ?></div>
 		</div>
 
 		<!-- Begin SSH key list item loop -->
@@ -59,6 +60,12 @@
 					<span class="u-hide-desktop"><?= tohtml( _("SSH Key")) ?>:</span>
 					<span class="u-text-break">
 						<?= tohtml($data[$key]["KEY"]) ?>
+					</span>
+				</div>
+				<div class="units-table-cell">
+					<span class="u-hide-desktop"><?= tohtml( _("Restrictions")) ?>:</span>
+					<span class="u-text-break">
+						<?= !empty($data[$key]["OPTIONS"]) ? tohtml($data[$key]["OPTIONS"]) : tohtml( _("None")) ?>
 					</span>
 				</div>
 			</div>
